@@ -1115,3 +1115,44 @@ def test_jam_queue_from_members(tmp_path):
     assert [a["mode"] for a in pending["adds"]] == ["now", "next", "end", "end"]
     assert [(x["action"], x.get("id"), x.get("to")) for x in pending["commands"]] == [
         ("pause", None, None), ("play", None, None), ("jump", "t-end", None), ("move", "t-next", 3), ("remove", "t-now", None)]
+
+
+def test_last_fm_rechaza_la_clave_y_lo_dice_el_estado():
+    """2.17: `lastfmRejected` en /status, para avisar al administrador. Solo por fallos de la clave."""
+    import asyncio
+
+    import httpx
+
+    lastfm = LastFM("clave", "secreto")
+
+    def respond(code, body):
+        lastfm._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(code, json=body)))
+
+    async def run():
+        assert lastfm.rejected is False
+        respond(403, {"error": 9, "message": "Invalid session key"})  # de una persona: no es la clave
+        await lastfm.signed("track.scrobble", {"sk": "x"})
+        assert lastfm.rejected is False
+        respond(403, {"error": 26, "message": "API Key Suspended"})
+        assert (await lastfm.signed("track.scrobble", {"sk": "x"}))["error"] == 26
+        assert lastfm.rejected is True
+        respond(200, {"tracks": {"track": []}})  # leer funciona, pero las escuchas no: sigue el aviso
+        await lastfm.charts(None, limit=1)
+        assert lastfm.rejected is True
+        respond(200, {"scrobbles": {}})
+        await lastfm.signed("track.scrobble", {"sk": "x"})
+        assert lastfm.rejected is False
+        respond(403, {"error": 4, "message": "This API requires a Last.fm Pro subscription"})
+        try:
+            await lastfm.charts(None, limit=1)
+        except ValueError:
+            pass
+        assert lastfm.rejected is True
+
+    asyncio.run(run())
+    lastfm.forget_rejection()
+    assert lastfm.rejected is False
+    c = make_client()
+    assert c.get("/api/v1/status").json()["lastfmRejected"] is False
+    main.state.lastfm._rejected_sign = True
+    assert c.get("/api/v1/status").json()["lastfmRejected"] is True

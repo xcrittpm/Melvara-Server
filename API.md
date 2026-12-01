@@ -64,6 +64,7 @@ curl https://musica-api.ejemplo.com/api/v1/status
 - `service`: siempre `melvara-api` (hasta la 2.2, `sonora-api`). Si no sale esto, no es un Melvara Server.
 - `lastfm`: hay búsqueda y listas de éxitos (desde la 2.11, de la fuente que sea: el nombre se mantiene por las
   apps ya instaladas). `lastfmAuth`: se puede conectar el perfil de Last.fm.
+  `lastfmRejected` (2.17): Last.fm rechazó la clave del servidor la última vez que se usó (la app avisa a quien administra).
 - `sources` (2.11): fuente de la búsqueda, fuente predeterminada de las listas y la elegida para cada lista
   (`apple`, `deezer`, `lastfm` o `listenbrainz`). `admin` (2.11): hay web de administración en `/admin`.
 - `serviceApi`: la ruta de servicio está activa.

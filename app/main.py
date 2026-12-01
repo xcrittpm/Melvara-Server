@@ -324,7 +324,7 @@ async def status(request: Request):
     # Público (sin datos): la app lo usa para saber que aquí hay un Melvara Server.
     # «lastfm» = hay búsqueda y listas (sea de la fuente que sea): así lo entienden las apps ya instaladas.
     return JSONResponse({"service": "melvara-api", "version": __version__, "lastfm": state.sources.enabled,
-                         "lastfmAuth": state.lastfm.can_sign, "sources": state.sources.status(), "admin": True,
+                         "lastfmAuth": state.lastfm.can_sign, "lastfmRejected": state.lastfm.rejected, "sources": state.sources.status(), "admin": True,
                          "lastPlayed": state.social is not None, "invites": state.invites is not None,
                          "dislikes": state.dislikes is not None, "similar": state.similar is not None, "minApp": state.sources.settings.get("min_app"), "minAndroid": state.sources.settings.get("min_android"), "serviceApi": bool(state.service_token),
                          "reports": state.reports is not None, "extraLists": state.extras is not None,

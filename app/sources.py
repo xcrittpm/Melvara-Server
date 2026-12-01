@@ -227,8 +227,10 @@ class Sources:
         key = self.settings.get("lastfm_key") or self._env_key
         secret = self.settings.get("lastfm_secret") or self._env_secret
         on = self.settings.get("lastfm_on", True)
-        self.lastfm.api_key = key if on else ""
-        self.lastfm.secret = secret if on else ""
+        key, secret = (key, secret) if on else ("", "")
+        if (key, secret) != (self.lastfm.api_key, self.lastfm.secret):
+            self.lastfm.forget_rejection()  # clave nueva: lo de la anterior ya no cuenta
+        self.lastfm.api_key, self.lastfm.secret = key, secret
 
     # ---------------------------------------------------------- horas (se cambian en la web)
 

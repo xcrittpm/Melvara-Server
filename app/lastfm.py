@@ -86,10 +86,19 @@ def clean_search(query: str, items: list[dict], limit: int = 30) -> list[dict]:
     return ordered[:limit]
 
 
+def key_rejected(code, message: str) -> bool:
+    """El error es de la clave del servidor (10: no válida, 13: firma mala, 26: suspendida, o lo que diga Last.fm de
+    Pro), no de la sesión de una persona."""
+    low = (message or "").lower()
+    return code in (10, 13, 26) or "last.fm pro" in low or " pro " in low or "subscription" in low
+
+
 class LastFM:
     def __init__(self, api_key: str, secret: str = ""):
         self.api_key = api_key
         self.secret = secret
+        self._rejected_read = False
+        self._rejected_sign = False
         self._client = httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "MelvaraServer/2"})
 
     @property
@@ -99,6 +108,29 @@ class LastFM:
     @property
     def can_sign(self) -> bool:
         return bool(self.api_key and self.secret)
+
+    @property
+    def rejected(self) -> bool:
+        """Last.fm rechazó la clave la última vez que se usó, para leer o para las escuchas (la app avisa al
+        administrador). Leer y firmar van aparte: que una funcione no quiere decir que la otra también."""
+        return self.enabled and (self._rejected_read or self._rejected_sign)
+
+    def forget_rejection(self) -> None:
+        self._rejected_read = self._rejected_sign = False
+
+    def _noted(self, data: dict, sign: bool) -> dict:
+        failed = isinstance(data, dict) and "error" in data
+        if failed and key_rejected(data.get("error"), str(data.get("message") or "")):
+            value = True
+        elif not failed:
+            value = False
+        else:
+            return data  # otro error (sesión caducada, usuario que no existe…): no dice nada de la clave
+        if sign:
+            self._rejected_sign = value
+        else:
+            self._rejected_read = value
+        return data
 
     async def signed(self, method: str, params: dict[str, str]) -> dict:
         """Llamada firmada en nombre de la app (la sesión del usuario va en `sk`). Devuelve lo que diga Last.fm."""
@@ -113,7 +145,7 @@ class LastFM:
         all_params["format"] = "json"
         resp = await self._client.post(API, data=all_params)
         try:
-            return resp.json()
+            return self._noted(resp.json(), sign=True)
         except ValueError:
             return {"error": resp.status_code, "message": "Last.fm no respondió bien"}
 
@@ -144,10 +176,10 @@ class LastFM:
         # Last.fm responde 4xx con un JSON de error (p. ej. «User not found»): se devuelve para explicarlo.
         if resp.status_code >= 400:
             try:
-                return resp.json()
+                return self._noted(resp.json(), sign=False)
             except ValueError:
                 resp.raise_for_status()
-        return resp.json()
+        return self._noted(resp.json(), sign=False)
 
     async def search(self, query: str, limit: int = 30) -> list[dict]:
         # Se piden más de las que se dan: la limpieza quita bastantes.
