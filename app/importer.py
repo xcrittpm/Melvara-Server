@@ -175,21 +175,38 @@ def _is_version(words: list[str]) -> bool:
     return any(w in _VERSION_WORDS for w in words)
 
 
-def _censored(title: str) -> list[re.Pattern] | None:
-    """«Pop Ur P***y» (Apple tapa palabras con asteriscos) → patrones por palabra; None si no hay asteriscos."""
+def _wildcard(masked: str, word: str) -> bool:
+    """«p***y» encaja con «pussy»: cada grupo de asteriscos, una letra o más. Sin expresiones regulares: un título
+    con muchos asteriscos (vienen de fuera) tardaría una eternidad."""
+    parts = re.split(r"\*+", masked)
+    if len(parts) == 1:
+        return masked == word
+    if not word.startswith(parts[0]):
+        return False
+    at = len(parts[0])
+    for part in parts[1:-1]:
+        i = word.find(part, at + 1)
+        if i < 0:
+            return False
+        at = i + len(part)
+    return len(word) - len(parts[-1]) > at and word.endswith(parts[-1])
+
+
+def _censored(title: str) -> list[str] | None:
+    """«Pop Ur P***y» (Apple tapa palabras con asteriscos) → sus palabras tal cual; None si no hay asteriscos."""
     if "*" not in title:
         return None
     patterns = []
     for w in fold(clean_title(title)).split():
         w = re.sub(r"[^\w*]", "", w)
         if w:
-            patterns.append(re.compile("^" + re.sub(r"(\\\*)+", r"\\w+", re.escape(w)) + "$"))
+            patterns.append(w)
     return patterns
 
 
-def _censored_match(patterns: list[re.Pattern], title: str) -> bool:
+def _censored_match(patterns: list[str], title: str) -> bool:
     words = [w for w in (re.sub(r"[^\w]", "", x) for x in fold(clean_title(title)).split()) if w]
-    return len(words) == len(patterns) and all(p.match(w) for p, w in zip(patterns, words))
+    return len(words) == len(patterns) and all(_wildcard(p, w) for p, w in zip(patterns, words))
 
 
 def main_artist_tokens(artist: str) -> list[str]:

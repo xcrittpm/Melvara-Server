@@ -1235,3 +1235,12 @@ def test_probar_lastfm_en_la_web():
     page = c.get("/admin").text
     assert "deja leer sus listas" in page and "conectar por la web" in page
     assert c.post("/admin/lastfm", data={"csrf": "malo"}, follow_redirects=False).headers["location"].endswith("m=csrf")
+
+
+def test_palabras_tapadas():
+    from app.importer import _wildcard
+
+    assert _wildcard("p***y", "pussy")
+    assert not _wildcard("p*y", "py")
+    assert _wildcard("a*b*", "axbx")
+    assert not _wildcard("*a" * 40 + "*z", "a" * 200)
