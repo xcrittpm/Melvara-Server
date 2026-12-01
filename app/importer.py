@@ -77,6 +77,10 @@ class Navidrome:
     async def close(self) -> None:
         await self.client.aclose()
 
+    def owns(self, playlist: dict) -> bool:
+        """Es de esta persona (Navidrome no distingue mayúsculas en el usuario)."""
+        return str(playlist.get("owner", "")).lower() == self.auth["u"].lower()
+
     # Si Navidrome tiene la base de datos ocupada (p. ej. escaneando la biblioteca), se espera y se repite:
     # «database is locked» quiere decir que no ha guardado nada, así que repetir no duplica canciones.
     BUSY_RETRY_DELAYS = (2, 4, 8, 15, 30, 60, 60)  # unos 3 minutos en total (un escaneo puede tardar)
@@ -556,7 +560,9 @@ class ImportJobs:
 
         created = updated = 0
         if data["playlists"]:
-            existing = {p.get("name"): p for p in await nd.playlists()}
+            # Solo las tuyas: Navidrome da también las públicas de los demás, y con una cuenta administradora se habría
+            # reescrito la de otra persona que se llame igual.
+            existing = {p.get("name"): p for p in await nd.playlists() if nd.owns(p) and not p.get("readonly")}
             for p in data["playlists"]:
                 ids, seen = [], set()
                 for key in p["keys"]:
@@ -582,6 +588,6 @@ class ImportJobs:
                 "matches": {**library_matches, **{k: v for k, v in matches.items() if v}}, "missing": missing}
 
     async def _library_playlist(self, nd: Navidrome) -> str | None:
-        mine = [p for p in await nd.playlists() if p.get("name") in LIBRARY_TITLES and p.get("owner") == nd.auth["u"]]
+        mine = [p for p in await nd.playlists() if p.get("name") in LIBRARY_TITLES and nd.owns(p)]
         mine.sort(key=lambda p: LIBRARY_TITLES.index(p["name"]))
         return mine[0]["id"] if mine else None

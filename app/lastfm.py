@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 import unicodedata
 from urllib.parse import urlencode
 
@@ -108,6 +109,9 @@ class LastFM:
         self.secret = secret
         self._rejected_read = False
         self._rejected_sign = False
+        # Para la web de administración: cuándo se registró la última escucha y el último error al registrar.
+        self.last_scrobble: float | None = None
+        self.last_error: tuple[float, str] | None = None
         self._client = httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "MelvaraServer/2"})
 
     @property
@@ -141,6 +145,10 @@ class LastFM:
         else:
             return data  # otro error (sesión caducada, usuario que no existe…): no dice nada de la clave
         if sign:
+            if value:
+                self.last_error = (time.time(), str(data.get("message") or "")[:200])
+            else:
+                self.last_scrobble = time.time()
             self._rejected_sign = value
         else:
             self._rejected_read = value

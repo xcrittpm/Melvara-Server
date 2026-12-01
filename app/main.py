@@ -10,7 +10,9 @@ import re
 import asyncio
 from contextlib import asynccontextmanager
 
+import httpx
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
@@ -63,6 +65,7 @@ class State:
     dislikes: Dislikes | None = None
     similar: SimilarArtists | None = None
     invite_limiter = RateLimiter(10)
+    ip_limiter = RateLimiter(1200)
 
 
 state = State()
@@ -142,7 +145,9 @@ def protected(handler):
         # X-Melvara-*; las versiones anteriores de la app mandan X-Sonora-* (se aceptan las dos).
         user, token, salt = (h.get(f"x-melvara-{k}") or h.get(f"x-sonora-{k}", "") for k in ("user", "token", "salt"))
         client = request.client.host if request.client else "?"
-        if not state.limiter.allow(f"u:{user.lower()}" if user else f"ip:{client}"):
+        # Antes de saber quién es, por IP (con margen: en una casa puede haber varias personas): si fuera por el nombre
+        # que dice ser, cualquiera podría dejar fuera a otra persona gastando su límite.
+        if not state.ip_limiter.allow(f"ip:{client}"):
             return _error(429, "Demasiadas peticiones")
         if not user or not token or not salt:
             return _error(401, "Falta el acceso de Navidrome")
@@ -153,6 +158,8 @@ def protected(handler):
             return _error(503, "Navidrome no responde ahora mismo. Inténtalo en un momento.")
         if username is None:
             return _error(401, "Este acceso no es válido en Navidrome")
+        if not state.limiter.allow(f"u:{username}"):
+            return _error(429, "Demasiadas peticiones")
         request.state.access = (user, token, salt)
         if state.social is not None:
             state.social.seen(username, app_version(request))
@@ -164,6 +171,10 @@ def protected(handler):
             return _error(404, str(e) or "No encontrado")
         except ValueError as e:
             return _error(400, str(e) or "Petición no válida")
+        except httpx.HTTPError as e:
+            # Last.fm, Deezer… no responden: se dice así (antes, un error 500 sin explicación).
+            log.warning("%s: sin respuesta de fuera (%s)", request.url.path, type(e).__name__)
+            return _error(502, "El servicio de fuera no responde ahora mismo. Inténtalo en un momento.")
         if result is None:
             return _error(404, "No encontrado")
         return JSONResponse(result, headers=SECURITY_HEADERS)
@@ -485,7 +496,7 @@ def _reports() -> Reports:
 
 async def _require_admin(request: Request) -> None:
     if not await run_in_threadpool(state.auth.is_admin, *request.state.access):
-        raise PermissionError("Solo las cuentas administradoras de Navidrome ven las denuncias")
+        raise PermissionError("Solo para las cuentas administradoras de Navidrome")
 
 
 async def reports(request: Request, user: str):
@@ -695,13 +706,48 @@ async def social_share(request: Request, user: str):
     return {"share": share}
 
 
+class BodyLimit:
+    """Tamaño máximo de lo que se manda: poco sin cuenta (invitaciones, entrar en la web) y bastante al importar."""
+
+    def __init__(self, app):
+        self.app = app
+
+    @staticmethod
+    def limit(path: str) -> int:
+        if path.startswith("/api/v1/import/"):
+            return 32 * 1024 * 1024
+        if path.startswith("/api/v1/") and not path.startswith("/api/v1/invites/"):
+            return 4 * 1024 * 1024
+        return 64 * 1024
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit, seen = self.limit(scope["path"]), 0
+        for name, value in scope["headers"]:
+            if name == b"content-length" and value.isdigit() and int(value) > limit:
+                return await _error(413, "Demasiados datos")(scope, receive, send)
+
+        async def limited():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise ValueError("Demasiados datos")
+            return message
+
+        await self.app(scope, limited, send)
+
+
 app = Starlette(
+    middleware=[Middleware(BodyLimit)],
     routes=[
         Route("/health", health),
         Route("/admin", admin.admin, methods=["GET"]),
         Route("/admin/login", admin.login, methods=["POST"]),
         Route("/admin/logout", admin.logout, methods=["POST"]),
         Route("/admin/settings", admin.save, methods=["POST"]),
+        Route("/admin/lastfm", admin.lastfm_test, methods=["POST"]),
         Route("/admin/refresh", admin.refresh, methods=["POST"]),
         Route("/api/v1/status", status),
         Route("/api/v1/lastfm/search", protected(search)),

@@ -1198,3 +1198,40 @@ def test_last_fm_rechaza_la_clave_y_lo_dice_el_estado():
     assert c.get("/api/v1/status").json()["lastfmRejected"] is True
     assert c.post("/api/v1/lastfm/auth").status_code == 401
     assert make_client(lastfm_key="").get("/api/v1/status").json()["lastfmWebAuth"] is False
+
+
+def test_el_limite_no_lo_gasta_quien_se_hace_pasar_por_otro():
+    """El límite de una persona solo lo gastan peticiones con su acceso bueno."""
+    c = make_client(per_minute=3)
+    for _ in range(20):
+        assert c.get("/api/v1/wishlist", headers={**headers("ana"), "X-Melvara-Token": "malo"}).status_code == 401
+    assert c.get("/api/v1/wishlist", headers=headers("ana")).status_code == 200
+
+
+def test_demasiados_datos():
+    c = make_client()
+    assert c.post("/api/v1/invites/check", content=b"x" * 70_000).status_code == 413
+    assert c.post("/api/v1/wishlist", content=b"x" * 5_000_000, headers=headers("ana")).status_code == 413
+
+
+def test_solo_las_playlists_propias():
+    from app.importer import Navidrome
+    nd = Navidrome("http://x", "Ana", "t", "s")
+    assert nd.owns({"owner": "ana"}) and not nd.owns({"owner": "luis"}) and not nd.owns({})
+
+
+def test_probar_lastfm_en_la_web():
+    c, *_ = make_sources_client(lastfm_key="clave")
+
+    async def auth():
+        return {"token": "t", "url": "u"}
+    main.state.lastfm.web_auth = auth
+    _login(c)
+    page = c.get("/admin").text
+    assert "Probar Last.fm" in page and "ninguna enviada" in page
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    r = c.post("/admin/lastfm", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("m=tested")
+    page = c.get("/admin").text
+    assert "deja leer sus listas" in page and "conectar por la web" in page
+    assert c.post("/admin/lastfm", data={"csrf": "malo"}, follow_redirects=False).headers["location"].endswith("m=csrf")

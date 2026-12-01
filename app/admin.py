@@ -42,6 +42,7 @@ HEADERS = {
 }
 MESSAGES = {
     "saved": "Guardado.",
+    "tested": "Last.fm probado: el resultado está en su apartado.",
     "refreshing": "Renovando las listas por detrás: recarga la página en un minuto.",
     "csrf": "El formulario había caducado. Vuelve a intentarlo.",
     "bad": "Usuario o contraseña incorrectos.",
@@ -265,6 +266,8 @@ de Last.fm (sus listas y su búsqueda) y crear una clave nueva necesitan Last.fm
 elige otra fuente para la búsqueda y las listas.</p>
 <p class="mute">{html.escape(key_text)} {html.escape(secret_text)}</p>
 {f'<p class="mute">{lastfm_check}</p>' if lastfm_check else ''}
+<p class="mute">{html.escape(_scrobbles(st.lastfm))}</p>
+<p class="row"><button class="second" formaction="/admin/lastfm">Probar Last.fm</button></p>
 <label><input type="checkbox" name="lastfm_on" value="1"{" checked" if lastfm_on else ""}> Usar Last.fm</label>
 <label>Clave de API (vacío = no cambiar)<input type="text" name="lastfm_key" autocomplete="off" spellcheck="false"></label>
 <label>Secreto compartido (vacío = no cambiar)<input type="password" name="lastfm_secret" autocomplete="new-password"></label>
@@ -357,7 +360,7 @@ async def _checked(request: Request) -> tuple[str, dict] | Response:
     if not session:
         return _go()
     form = await _form(request)
-    if not _same_origin(request) or not hmac.compare_digest(form.get("csrf", ""), _csrf(session[1])):
+    if not _same_origin(request) or not hmac.compare_digest(form.get("csrf", "").encode(), _csrf(session[1]).encode()):
         return _go("csrf")
     return session[0], form
 
@@ -407,6 +410,26 @@ async def save(request: Request) -> Response:
     return _go("saved")
 
 
+def _scrobbles(lastfm) -> str:
+    """Cómo van las escuchas (desde que arrancó el servidor)."""
+    if not lastfm.can_sign:
+        return ""
+    if lastfm.rejected and lastfm.last_error:
+        return f"Escuchas: Last.fm rechazó la clave {_ago(int(lastfm.last_error[0]))}: {lastfm.last_error[1]}"
+    if lastfm.last_scrobble:
+        return f"Escuchas: funcionan. La última se envió {_ago(int(lastfm.last_scrobble))}."
+    return "Escuchas: ninguna enviada desde que arrancó el servidor."
+
+
+async def lastfm_test(request: Request) -> Response:
+    """«Probar Last.fm»: leer sus listas y pedir un permiso para conectar (no registra ninguna escucha)."""
+    checked = await _checked(request)
+    if isinstance(checked, Response):
+        return checked
+    _state().lastfm_check = await _check_lastfm()
+    return _go("tested")
+
+
 async def _check_lastfm() -> str:
     """Una llamada pequeña a Last.fm para decir en la página si la clave funciona (p. ej. sin Pro)."""
     lastfm = _state().lastfm
@@ -414,9 +437,17 @@ async def _check_lastfm() -> str:
         return ""
     try:
         await lastfm.charts(None, limit=1)
-        return '<span class="ok">Last.fm deja leer sus listas con esta clave. Las escuchas no se prueban aquí.</span>'
+        read = '<span class="ok">Last.fm deja leer sus listas con esta clave.</span>'
     except (httpx.HTTPError, ValueError, SourceError) as e:
-        return f'<span class="bad">Last.fm no deja leer sus listas con esta clave (las escuchas pueden seguir funcionando): {html.escape(str(e)[:200])}</span>'
+        read = (f'<span class="bad">Last.fm no deja leer sus listas con esta clave (las escuchas pueden seguir '
+                f'funcionando): {html.escape(str(e)[:200])}</span>')
+    if not lastfm.can_sign:
+        return read
+    try:
+        await lastfm.web_auth()
+        return read + ' <span class="ok">Se puede conectar por la web de Last.fm.</span>'
+    except (httpx.HTTPError, ValueError) as e:
+        return read + f' <span class="bad">No se puede conectar por la web de Last.fm: {html.escape(str(e)[:200])}</span>'
 
 
 def _background(coro) -> None:
