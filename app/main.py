@@ -75,7 +75,8 @@ def configure(auth: Auth, limiter: RateLimiter, wishlist: Wishlist, lastfm: Last
               reports: Reports | None = None, extras: ExtraLists | None = None,
               imports: ImportJobs | None = None, social: Social | None = None,
               sources: Sources | None = None, invites: Invites | None = None,
-              dislikes: Dislikes | None = None, similar: SimilarArtists | None = None) -> None:
+              dislikes: Dislikes | None = None, similar: SimilarArtists | None = None, jams: Jams | None = None) -> None:
+    state.jams = jams or Jams()
     state.invites = invites
     state.similar = similar
     state.dislikes = dislikes
@@ -121,6 +122,7 @@ async def lifespan(app):
             Invites(database, os.environ["NAVIDROME_URL"]),
             Dislikes(database),
             SimilarArtists(database),
+            Jams(database),
         )
         state.refresher = asyncio.get_running_loop().create_task(state.sources.keep_fresh())
         if state.service_token and len(state.service_token) < 32:
@@ -128,6 +130,7 @@ async def lifespan(app):
             state.service_token = ""
         log.info("Melvara Server %s listo", __version__)
     yield
+    await run_in_threadpool(state.jams.save_all)
 
 
 MAX_BATCH = 500

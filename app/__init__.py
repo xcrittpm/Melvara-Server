@@ -1,3 +1,3 @@
 """Melvara Server: servicio de la app Melvara junto a tu Navidrome (búsqueda, listas de éxitos, lista de deseos, social)."""
 
-__version__ = "2.19.0"
+__version__ = "2.20.0"

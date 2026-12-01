@@ -1244,3 +1244,47 @@ def test_palabras_tapadas():
     assert not _wildcard("p*y", "py")
     assert _wildcard("a*b*", "axbx")
     assert not _wildcard("*a" * 40 + "*z", "a" * 200)
+
+
+def test_el_grupo_sobrevive_a_reiniciar_el_servidor(tmp_path, monkeypatch):
+    """2.20: al desplegar, la sesión sigue: quién está, a quién se quitó, los permisos y por dónde iba la cuenta."""
+    import time
+
+    import pytest
+
+    db = str(tmp_path / "jam.sqlite")
+    jams = main.Jams(db)
+    code = jams.start("ana")["code"]
+    jams.join(code, "pepe")
+    jams.join(code, "eva")
+    jams.kick(code, "ana", "eva")
+    jams.add(code, "pepe", [{"id": "s1", "title": "Tusa"}], "next")
+    jams.control(code, "pepe", "pause")
+    jams.set_perms(code, "ana", True, False)
+    jams.update(code, "ana", {"id": "s0", "title": "Ahora"}, [{"id": "s1"}], 33.0, True)
+    jams.save_all()
+
+    again = main.Jams(db)   # sin cerrar la otra: como si se hubiera matado el proceso
+    seen = again.state(code, "pepe")
+    assert seen["members"] == ["pepe"] and seen["perms"] == {"skip": True, "seek": False}
+    assert seen["nowPlaying"]["title"] == "Ahora" and seen["position"] == 33.0 and seen["playing"] is True
+    assert seen["queue"][0]["addedBy"] == "pepe"
+    with pytest.raises(PermissionError):
+        again.join(code, "eva")
+    # El anfitrión que ya lo había recogido no lo recibe otra vez, y lo nuevo va detrás.
+    pending = again.pending(code, "ana", 0)
+    assert pending["seq"] == 2 and again.pending(code, "ana", 2)["adds"] == []
+    again.add(code, "pepe", [{"id": "s2"}])
+    assert [a["seq"] for a in again.pending(code, "ana", 2)["adds"]] == [3]
+    # Lo importante se guarda al momento (sin parar bien el servidor).
+    assert main.Jams(db).pending(code, "ana", 2)["adds"][0]["track"]["id"] == "s2"
+    # Terminada, no vuelve; caducada o ilegible, tampoco.
+    again.end(code, "ana")
+    assert main.Jams(db)._jams == {}
+    old = again.start("ana")["code"]
+    again._db.execute("INSERT INTO jams VALUES ('rota', '{\"host\": 1}')")
+    again._db.commit()
+    later = time.time() + 7 * 3600
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert old not in main.Jams(db)._jams
+    assert main.Jams(db)._db.execute("SELECT COUNT(*) FROM jams").fetchone()[0] == 0
