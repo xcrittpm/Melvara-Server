@@ -260,8 +260,9 @@ lista mundial y ListenBrainz solo tiene la mundial.</p>
 </section>
 
 <section><h2>Last.fm</h2>
-<p class="warn">Desde el 1 de diciembre de 2026, la clave de API de Last.fm solo funciona si su cuenta tiene
-Last.fm Pro. Sin Pro, desactívalo: la búsqueda y las listas siguen con Deezer y Apple Music.</p>
+<p class="warn">Desde el 1 de diciembre de 2026, las claves que ya existen siguen registrando escuchas gratis. Leer
+de Last.fm (sus listas y su búsqueda) y crear una clave nueva necesitan Last.fm Pro: no borres la que tienes. Sin Pro,
+elige otra fuente para la búsqueda y las listas.</p>
 <p class="mute">{html.escape(key_text)} {html.escape(secret_text)}</p>
 {f'<p class="mute">{lastfm_check}</p>' if lastfm_check else ''}
 <label><input type="checkbox" name="lastfm_on" value="1"{" checked" if lastfm_on else ""}> Usar Last.fm</label>
@@ -413,9 +414,9 @@ async def _check_lastfm() -> str:
         return ""
     try:
         await lastfm.charts(None, limit=1)
-        return '<span class="ok">Last.fm responde bien con esta clave.</span>'
+        return '<span class="ok">Last.fm deja leer sus listas con esta clave. Las escuchas no se prueban aquí.</span>'
     except (httpx.HTTPError, ValueError, SourceError) as e:
-        return f'<span class="bad">Last.fm no acepta la clave: {html.escape(str(e)[:200])}</span>'
+        return f'<span class="bad">Last.fm no deja leer sus listas con esta clave (las escuchas pueden seguir funcionando): {html.escape(str(e)[:200])}</span>'
 
 
 def _background(coro) -> None:

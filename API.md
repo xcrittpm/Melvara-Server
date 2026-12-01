@@ -45,6 +45,7 @@ ver [dónde publicarlo](README.md#dónde-publicarlo)).
 | PATCH | `/api/v1/service/wishlist/{id}` | token de servicio | Cambiar el estado de un deseo (p. ej. «en la biblioteca») |
 | GET | `/api/v1/lastfm/search?q=` | usuario de Navidrome | Buscar canciones fuera del servidor (Deezer o Last.fm; el nombre de la ruta es histórico) |
 | GET | `/api/v1/lastfm/charts?country=` | usuario de Navidrome | Listas de éxitos (Apple Music, Deezer, ListenBrainz o Last.fm) |
+| POST | `/api/v1/lastfm/auth` | usuario de Navidrome | Token y página para conectar Last.fm por su web (2.18) |
 | POST | `/api/v1/lastfm/call` | usuario de Navidrome | Llamada de Last.fm firmada por el servidor (usa la app) |
 | GET | `/health` | público | Responde `ok` (para Docker) |
 | GET / POST | `/admin` | administrador de Navidrome | [Web de administración](README.md#web-de-administración) (fuentes y Last.fm) |
@@ -64,7 +65,8 @@ curl https://musica-api.ejemplo.com/api/v1/status
 - `service`: siempre `melvara-api` (hasta la 2.2, `sonora-api`). Si no sale esto, no es un Melvara Server.
 - `lastfm`: hay búsqueda y listas de éxitos (desde la 2.11, de la fuente que sea: el nombre se mantiene por las
   apps ya instaladas). `lastfmAuth`: se puede conectar el perfil de Last.fm.
-  `lastfmRejected` (2.17): Last.fm rechazó la clave del servidor la última vez que se usó (la app avisa a quien administra).
+  `lastfmRejected` (2.17): Last.fm rechazó la clave del servidor al registrar la última escucha (la app avisa a quien
+  administra). `lastfmReadRejected` (2.18): no deja leer sus listas (sin Pro). `lastfmWebAuth` (2.18): se conecta por la web.
 - `sources` (2.11): fuente de la búsqueda, fuente predeterminada de las listas y la elegida para cada lista
   (`apple`, `deezer`, `lastfm` o `listenbrainz`). `admin` (2.11): hay web de administración en `/admin`.
 - `serviceApi`: la ruta de servicio está activa.

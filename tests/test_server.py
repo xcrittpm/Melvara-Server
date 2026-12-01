@@ -1118,41 +1118,83 @@ def test_jam_queue_from_members(tmp_path):
 
 
 def test_last_fm_rechaza_la_clave_y_lo_dice_el_estado():
-    """2.17: `lastfmRejected` en /status, para avisar al administrador. Solo por fallos de la clave."""
+    """2.17 y 2.18: en /status, `lastfmRejected` (no se registran escuchas) y `lastfmReadRejected` (no deja leer)."""
     import asyncio
 
     import httpx
 
     lastfm = LastFM("clave", "secreto")
+    sent = []
 
     def respond(code, body):
-        lastfm._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(code, json=body)))
+        def answer(r):
+            sent.append(r)
+            return httpx.Response(code, json=body)
+        lastfm._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
-    async def run():
-        assert lastfm.rejected is False
-        respond(403, {"error": 9, "message": "Invalid session key"})  # de una persona: no es la clave
-        await lastfm.signed("track.scrobble", {"sk": "x"})
-        assert lastfm.rejected is False
-        respond(403, {"error": 26, "message": "API Key Suspended"})
-        assert (await lastfm.signed("track.scrobble", {"sk": "x"}))["error"] == 26
-        assert lastfm.rejected is True
-        respond(200, {"tracks": {"track": []}})  # leer funciona, pero las escuchas no: sigue el aviso
-        await lastfm.charts(None, limit=1)
-        assert lastfm.rejected is True
-        respond(200, {"scrobbles": {}})
-        await lastfm.signed("track.scrobble", {"sk": "x"})
-        assert lastfm.rejected is False
-        respond(403, {"error": 4, "message": "This API requires a Last.fm Pro subscription"})
+    async def scrobble():
+        return await lastfm.signed("track.scrobble", {"sk": "x"})
+
+    async def read():
         try:
             await lastfm.charts(None, limit=1)
         except ValueError:
             pass
-        assert lastfm.rejected is True
+
+    def state():
+        return lastfm.rejected, lastfm.read_rejected
+
+    async def run():
+        assert state() == (False, False)
+        respond(403, {"error": 9, "message": "Invalid session key"})  # de una persona: no es la clave
+        await scrobble()
+        assert state() == (False, False)
+        # Conectar con usuario y contraseña puede necesitar Pro: no quiere decir que las escuchas fallen.
+        respond(403, {"error": 26, "message": "Last.fm Pro required"})
+        await lastfm.signed("auth.getMobileSession", {"username": "a", "password": "b"})
+        assert state() == (False, False)
+        # Sin Pro no deja leer, pero las escuchas siguen.
+        for body in ({"error": 4, "message": "Not allowed"}, {"error": 10, "message": "x"}, {"error": 99, "message": "Requires Pro."}):
+            lastfm.forget_rejection()
+            respond(403, body)
+            await read()
+            assert state() == (False, True)
+        respond(404, {"error": 6, "message": "User not found"})  # otro error: no dice nada de la clave
+        await read()
+        assert state() == (False, True)
+        respond(200, {"scrobbles": {}})
+        await scrobble()
+        assert state() == (False, True)
+        # La clave ya no registra escuchas.
+        respond(403, {"error": 26, "message": "API Key Suspended"})
+        assert (await scrobble())["error"] == 26
+        assert state() == (True, True)
+        respond(200, {"tracks": {"track": []}})
+        await read()
+        assert state() == (True, False)
+        respond(200, {"scrobbles": {}})
+        await scrobble()
+        assert state() == (False, False)
+        # Conectar por la web.
+        respond(200, {"token": "t0k&n"})
+        auth = await lastfm.web_auth()
+        assert auth == {"token": "t0k&n", "url": "https://www.last.fm/api/auth/?api_key=clave&token=t0k%26n"}
+        assert b"auth.getToken" in sent[-1].content and b"secreto" not in sent[-1].content
+        respond(403, {"error": 26, "message": "API Key Suspended"})
+        try:
+            await lastfm.web_auth()
+            raise AssertionError("tenía que fallar")
+        except ValueError as e:
+            assert "Suspended" in str(e)
 
     asyncio.run(run())
-    lastfm.forget_rejection()
-    assert lastfm.rejected is False
     c = make_client()
-    assert c.get("/api/v1/status").json()["lastfmRejected"] is False
+    d = c.get("/api/v1/status").json()
+    assert d["lastfmRejected"] is False and d["lastfmReadRejected"] is False and d["lastfmWebAuth"] is True
+    main.state.lastfm._rejected_read = True
+    d = c.get("/api/v1/status").json()
+    assert d["lastfmRejected"] is False and d["lastfmReadRejected"] is True
     main.state.lastfm._rejected_sign = True
     assert c.get("/api/v1/status").json()["lastfmRejected"] is True
+    assert c.post("/api/v1/lastfm/auth").status_code == 401
+    assert make_client(lastfm_key="").get("/api/v1/status").json()["lastfmWebAuth"] is False

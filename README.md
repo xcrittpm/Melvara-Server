@@ -8,11 +8,12 @@ Servicio opcional que se instala junto a tu **Navidrome** para dar a la app Melv
   elige en la [web de administración](#web-de-administración), incluso una fuente distinta para cada lista).
   El servidor las descarga, las guarda y las renueva cada 6 horas: la app las recibe al momento.
 - **Last.fm sin claves para nadie** (opcional): con la clave de quien lo instala, todas las personas de tu
-  Navidrome pueden conectar su perfil de Last.fm (para apuntar lo que escuchan) solo con su usuario y
-  contraseña. La clave y el secreto no salen del servidor; la contraseña de Last.fm solo se reenvía a Last.fm una
-  vez para obtener la sesión, y no se guarda. **Desde el 1 de diciembre de 2026, la clave de API de Last.fm
-  solo funciona si su cuenta tiene Last.fm Pro**: sin Pro, desactiva Last.fm en la web de administración y la
-  búsqueda y las listas siguen con las otras fuentes.
+  Navidrome pueden conectar su perfil de Last.fm (para apuntar lo que escuchan) autorizándolo en la web de
+  Last.fm (desde la 2.18). El secreto no sale del servidor, y la contraseña de Last.fm no pasa por él; las apps
+  anteriores aún usan usuario y contraseña, que solo se reenvían a Last.fm una vez y no se guardan. **Desde el 1 de
+  diciembre de 2026**, según Last.fm, las claves que ya existen siguen registrando escuchas gratis; leer de Last.fm
+  (listas, búsqueda) y crear una clave nueva necesitan Last.fm Pro. Sin Pro, la búsqueda y las listas siguen con las
+  otras fuentes (las listas extra de etiquetas y usuarios solo existen en Last.fm).
 - **Lista de deseos**: guardar esas canciones (título, artista, álbum y año; nunca música) para conseguirlas
   después. Cada persona ve solo la suya.
 - **Importar en el servidor**: traer tu biblioteca de Apple Music, Spotify o Plex aunque cierres la app. Desde la
@@ -77,7 +78,7 @@ no le envía nada.
 2. Copia `.env.example` como `.env` y rellena:
    - `NAVIDROME_URL`: tu Navidrome visto **desde el contenedor** (p. ej. `http://192.168.1.10:4533`).
    - Opcional: `LASTFM_API_KEY` y `LASTFM_SHARED_SECRET`, de [Last.fm](https://www.last.fm/api/account/create)
-     (desde el 1/12/2026, con Last.fm Pro). También se pueden poner luego en la web de administración. Sin
+     (crear una clave nueva necesita Last.fm Pro desde el 1/12/2026). También se pueden poner luego en la web de administración. Sin
      clave, la búsqueda y las listas salen de Deezer, Apple Music y ListenBrainz; sin el secreto no se puede
      conectar el perfil de Last.fm desde la app.
 3. `docker compose up -d --build` (para actualizar: `git pull` y otra vez lo mismo)

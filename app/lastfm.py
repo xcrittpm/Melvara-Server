@@ -11,6 +11,7 @@ import hashlib
 import logging
 import re
 import unicodedata
+from urllib.parse import urlencode
 
 import httpx
 
@@ -19,7 +20,10 @@ API = "https://ws.audioscrobbler.com/2.0/"
 
 
 # Únicos métodos de Last.fm que la app puede pedir firmar (iniciar sesión y escuchas).
-SIGNED_METHODS = {"auth.getMobileSession", "track.updateNowPlaying", "track.scrobble", "track.love", "track.unlove"}
+SIGNED_METHODS = {"auth.getToken", "auth.getSession", "auth.getMobileSession", "track.updateNowPlaying", "track.scrobble", "track.love", "track.unlove"}
+# Los que registran escuchas: gratis también sin Last.fm Pro (anuncio de Last.fm del 26/11/2026). Los demás (leer
+# listas, conectar con usuario y contraseña…) pueden fallar sin Pro aunque las escuchas sigan bien.
+SCROBBLE_METHODS = {"track.updateNowPlaying", "track.scrobble"}
 
 
 # ------------------------------------------------------------------ limpieza de la búsqueda
@@ -89,8 +93,13 @@ def clean_search(query: str, items: list[dict], limit: int = 30) -> list[dict]:
 def key_rejected(code, message: str) -> bool:
     """El error es de la clave del servidor (10: no válida, 13: firma mala, 26: suspendida, o lo que diga Last.fm de
     Pro), no de la sesión de una persona."""
-    low = (message or "").lower()
-    return code in (10, 13, 26) or "last.fm pro" in low or " pro " in low or "subscription" in low
+    return code in (10, 13, 26) or bool(re.search(r"\bpro\b|subscri", message or "", re.IGNORECASE))
+
+
+def read_rejected(code, message: str) -> bool:
+    """Esta clave no puede leer datos (sin Last.fm Pro). Leer no lleva sesión: un «sin permiso» (4, 12, 18, 27) es de
+    la clave. Last.fm no ha dicho qué código dará."""
+    return key_rejected(code, message) or code in (4, 12, 18, 27)
 
 
 class LastFM:
@@ -111,16 +120,21 @@ class LastFM:
 
     @property
     def rejected(self) -> bool:
-        """Last.fm rechazó la clave la última vez que se usó, para leer o para las escuchas (la app avisa al
-        administrador). Leer y firmar van aparte: que una funcione no quiere decir que la otra también."""
-        return self.enabled and (self._rejected_read or self._rejected_sign)
+        """Last.fm rechazó la clave al registrar la última escucha: nadie registra (la app avisa al administrador)."""
+        return self.enabled and self._rejected_sign
+
+    @property
+    def read_rejected(self) -> bool:
+        """Last.fm no dejó leer sus listas la última vez (sin Pro). Las escuchas van aparte: pueden seguir bien."""
+        return self.enabled and self._rejected_read
 
     def forget_rejection(self) -> None:
         self._rejected_read = self._rejected_sign = False
 
     def _noted(self, data: dict, sign: bool) -> dict:
         failed = isinstance(data, dict) and "error" in data
-        if failed and key_rejected(data.get("error"), str(data.get("message") or "")):
+        rejected = key_rejected if sign else read_rejected
+        if failed and rejected(data.get("error"), str(data.get("message") or "")):
             value = True
         elif not failed:
             value = False
@@ -145,9 +159,19 @@ class LastFM:
         all_params["format"] = "json"
         resp = await self._client.post(API, data=all_params)
         try:
-            return self._noted(resp.json(), sign=True)
+            data = resp.json()
+            return self._noted(data, sign=True) if method in SCROBBLE_METHODS else data
         except ValueError:
             return {"error": resp.status_code, "message": "Last.fm no respondió bien"}
+
+    async def web_auth(self) -> dict:
+        """Para conectar por la web de Last.fm: un token y la página donde la persona lo autoriza. Después, la app pide
+        `auth.getSession`. La contraseña no pasa por aquí (en la página va la clave de API, que no es secreta)."""
+        data = await self.signed("auth.getToken", {})
+        token = data.get("token")
+        if not token:
+            raise ValueError(f"Last.fm: {data.get('message') or 'no respondió bien'}")
+        return {"token": token, "url": f"https://www.last.fm/api/auth/?{urlencode({'api_key': self.api_key, 'token': token})}"}
 
     async def charts(self, country: str | None, limit: int = 100, kind: str | None = None,
                      value: str | None = None) -> list[dict]:

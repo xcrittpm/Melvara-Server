@@ -324,7 +324,8 @@ async def status(request: Request):
     # Público (sin datos): la app lo usa para saber que aquí hay un Melvara Server.
     # «lastfm» = hay búsqueda y listas (sea de la fuente que sea): así lo entienden las apps ya instaladas.
     return JSONResponse({"service": "melvara-api", "version": __version__, "lastfm": state.sources.enabled,
-                         "lastfmAuth": state.lastfm.can_sign, "lastfmRejected": state.lastfm.rejected, "sources": state.sources.status(), "admin": True,
+                         "lastfmAuth": state.lastfm.can_sign, "lastfmRejected": state.lastfm.rejected,
+                         "lastfmReadRejected": state.lastfm.read_rejected, "lastfmWebAuth": state.lastfm.can_sign, "sources": state.sources.status(), "admin": True,
                          "lastPlayed": state.social is not None, "invites": state.invites is not None,
                          "dislikes": state.dislikes is not None, "similar": state.similar is not None, "minApp": state.sources.settings.get("min_app"), "minAndroid": state.sources.settings.get("min_android"), "serviceApi": bool(state.service_token),
                          "reports": state.reports is not None, "extraLists": state.extras is not None,
@@ -359,6 +360,11 @@ async def charts(request: Request, user: str):
             raise
         return {"tracks": await state.lastfm.charts(country), "source": "lastfm", "updatedAt": None}
     return await state.sources.chart(code)
+
+
+async def lastfm_auth(request: Request, user: str):
+    """Conectar el perfil de Last.fm por su web (sin dar la contraseña a Melvara)."""
+    return await state.lastfm.web_auth()
 
 
 async def lastfm_call(request: Request, user: str):
@@ -700,6 +706,7 @@ app = Starlette(
         Route("/api/v1/status", status),
         Route("/api/v1/lastfm/search", protected(search)),
         Route("/api/v1/lastfm/charts", protected(charts)),
+        Route("/api/v1/lastfm/auth", protected(lastfm_auth), methods=["POST"]),
         Route("/api/v1/lastfm/call", protected(lastfm_call), methods=["POST"]),
         Route("/api/v1/wishlist", protected(wishlist), methods=["GET", "POST"]),
         Route("/api/v1/wishlist/{id}", protected(wishlist_item), methods=["DELETE"]),
