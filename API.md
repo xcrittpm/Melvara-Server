@@ -286,7 +286,7 @@ Desde la 2.10. La parte social de la app (perfiles, seguir, bloquear) se guarda 
 ## Escuchar en grupo
 
 Desde la 2.8. Quien abre la sesión (`POST /api/v1/jam` → `code`) enseña un QR `melvara://jam?code=…&server=…`.
-Solo pueden unirse personas con cuenta en el mismo Navidrome. Todo vive en memoria y caduca tras 6 horas sin uso.
+Solo pueden unirse personas con cuenta en el mismo Navidrome. Las sesiones siguen tras reiniciar el servidor (2.20) y caducan tras 6 horas sin uso.
 
 - Los demás añaden canciones (`add`) y el anfitrión las recoge (`pending`) y las mete en su cola.
 - Desde la 2.9, si el anfitrión lo permite (`perms`: `{"skip": true, "seek": true}`), pueden pedir
